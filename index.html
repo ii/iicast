@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IICast — Live Terminal + Voice</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/asciinema-player@3.8.0/dist/bundle/asciinema-player.css">
+  <style>
+    :root {
+      --bg-primary: #1a1b26;
+      --bg-secondary: #24283b;
+      --bg-tertiary: #414868;
+      --text-primary: #c0caf5;
+      --text-secondary: #a9b1d6;
+      --accent: #7aa2f7;
+      --accent-green: #9ece6a;
+      --accent-red: #f7768e;
+      --accent-orange: #ff9e64;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--bg-secondary);
+      padding: 0.75rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--bg-tertiary);
+    }
+    header h1 { font-size: 1.4rem; font-weight: 600; }
+    header h1 .ii { color: var(--accent); }
+    header h1 .cast { color: var(--accent-green); }
+    .badge {
+      font-size: 0.7rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 4px;
+      font-weight: 600;
+      background: var(--bg-tertiary);
+      color: var(--text-secondary);
+    }
+    .badge.live {
+      background: var(--accent-red);
+      color: white;
+      animation: pulse 2s infinite;
+    }
+    .stream-title {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      padding: 0.5rem 2rem;
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--bg-tertiary);
+    }
+    .audio-bar {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--bg-tertiary);
+      padding: 0.5rem 2rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .audio-status {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.75rem;
+    }
+    .audio-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--bg-tertiary);
+    }
+    .audio-dot.live {
+      background: var(--accent-red);
+      animation: pulse 2s infinite;
+    }
+    .audio-label {
+      color: var(--text-secondary);
+      font-size: 0.75rem;
+    }
+    .audio-play-btn {
+      background: var(--accent);
+      color: var(--bg-primary);
+      border: none;
+      padding: 0.35rem 1rem;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .audio-play-btn:hover { background: var(--accent-green); }
+    .audio-play-btn.playing { background: var(--accent-red); }
+    .audio-play-btn.playing:hover { background: var(--accent-orange); }
+    .volume-control {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .volume-control label {
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 80px; height: 4px;
+      background: var(--bg-tertiary);
+      border-radius: 2px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+    }
+    .player-wrap {
+      flex: 1;
+      background: #121314;
+      display: flex;
+      align-items: stretch;
+    }
+    .player-wrap #player {
+      width: 100%;
+      min-height: 0;
+    }
+    .player-wrap .ap-player { height: 100% !important; }
+    footer {
+      background: var(--bg-secondary);
+      padding: 0.4rem 2rem;
+      font-size: 0.65rem;
+      color: var(--text-secondary);
+      border-top: 1px solid var(--bg-tertiary);
+      display: flex;
+      justify-content: space-between;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+    @media (max-width: 600px) {
+      header { padding: 0.5rem 1rem; }
+      .audio-bar { padding: 0.5rem 1rem; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><span class="ii">II</span><span class="cast">Cast</span></h1>
+    <div style="display:flex;align-items:center;gap:1rem;">
+      <span id="stream-status" class="badge">CONNECTING</span>
+      <span id="listeners" style="font-size:0.75rem;color:var(--text-secondary)"></span>
+    </div>
+  </header>
+
+  <div class="stream-title" id="stream-title">Discovering live stream...</div>
+
+  <div class="audio-bar" id="audio-bar" style="display:none">
+    <div class="audio-status">
+      <div class="audio-dot" id="audio-dot"></div>
+      <span class="audio-label" id="audio-label">Director Audio</span>
+    </div>
+    <button class="audio-play-btn" id="audio-btn" onclick="toggleAudio()">&#9654; Listen</button>
+    <div class="volume-control">
+      <label>Vol</label>
+      <input type="range" id="vol" min="0" max="100" value="80" oninput="setVol(this.value)">
+    </div>
+    <audio id="audio" preload="none"></audio>
+  </div>
+
+  <div class="player-wrap">
+    <div id="player"></div>
+  </div>
+
+  <footer>
+    <span>ii.dev &middot; live terminal + voice broadcast</span>
+    <span id="footer-links"></span>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/asciinema-player@3.8.0/dist/bundle/asciinema-player.min.js"></script>
+  <script src="/config.js"></script>
+  <script>
+    var CONFIG = window.IICAST_CONFIG || {};
+    var ASCIINEMA_HOST = CONFIG.asciinemaHost || "asciinema.sharing.io";
+    var ICECAST_URL = CONFIG.icecastUrl || "";
+    var ICECAST_STATUS = CONFIG.icecastStatusUrl || "";
+
+    var audioEl = document.getElementById("audio");
+    var audioDot = document.getElementById("audio-dot");
+    var audioLabel = document.getElementById("audio-label");
+    var audioBtn = document.getElementById("audio-btn");
+    var playing = false;
+    var currentAudioUrl = "";
+    audioEl.volume = 0.8;
+
+    function toggleAudio() {
+      if (playing) {
+        audioEl.pause();
+        audioEl.src = "";
+        playing = false;
+        audioBtn.innerHTML = "&#9654; Listen";
+        audioBtn.classList.remove("playing");
+        audioDot.classList.remove("live");
+        audioLabel.textContent = "Director Audio";
+      } else {
+        audioEl.src = currentAudioUrl;
+        audioEl.load();
+        audioEl.play().then(function() {
+          playing = true;
+          audioBtn.innerHTML = "&#9632; Mute";
+          audioBtn.classList.add("playing");
+          audioDot.classList.add("live");
+          audioLabel.textContent = "LIVE AUDIO";
+        }).catch(function() {
+          audioLabel.textContent = "Click to enable";
+        });
+      }
+    }
+
+    function setVol(v) { audioEl.volume = v / 100; }
+
+    function checkIcecast() {
+      if (!ICECAST_STATUS) return;
+      fetch(ICECAST_STATUS).then(function(r) {
+        return r.json();
+      }).then(function(d) {
+        var s = d.icestats && d.icestats.source;
+        if (s) {
+          audioDot.classList.add("live");
+          audioLabel.textContent = "Director Audio";
+          audioBtn.disabled = false;
+          document.getElementById("listeners").textContent =
+            (s.listeners || 0) + " listening";
+        }
+      }).catch(function() {
+        audioLabel.textContent = "Audio offline";
+        audioBtn.disabled = true;
+      });
+    }
+
+    function showOffline() {
+      document.getElementById("stream-status").className = "badge";
+      document.getElementById("stream-status").textContent = "OFFLINE";
+      document.getElementById("stream-title").textContent =
+        "No live stream — checking...";
+      document.getElementById("player").innerHTML =
+        '<div style="padding:2rem;text-align:center;color:var(--text-secondary);">' +
+        "Waiting for a live stream...</div>";
+    }
+
+    function setupPlayer(stream) {
+      var wsUrl = "wss://" + ASCIINEMA_HOST + "/ws/s/" + stream.public_token;
+      try {
+        AsciinemaPlayer.create(
+          { url: wsUrl, live: true },
+          document.getElementById("player"),
+          {
+            fit: "both",
+            autoPlay: true,
+            terminalFontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+            theme: "asciinema"
+          }
+        );
+      } catch (e) {
+        document.getElementById("player").innerHTML =
+          '<div style="padding:2rem;text-align:center;color:#888;">' +
+          "Stream connecting...<br>" +
+          '<a href="https://' + ASCIINEMA_HOST + "/s/" + stream.public_token +
+          '" style="color:#7aa2f7;">Open directly</a></div>';
+      }
+    }
+
+    function setupAudio(audioUrl) {
+      if (!audioUrl) return;
+      currentAudioUrl = audioUrl;
+      document.getElementById("audio-bar").style.display = "flex";
+      checkIcecast();
+      setInterval(checkIcecast, 15000);
+    }
+
+    function updateFooter(stream) {
+      var links = document.getElementById("footer-links");
+      links.innerHTML =
+        '<a href="https://' + ASCIINEMA_HOST + "/s/" + stream.public_token +
+        '" target="_blank">asciinema</a>';
+      if (currentAudioUrl) {
+        links.innerHTML += ' &middot; <a href="' + currentAudioUrl +
+          '" target="_blank">audio</a>';
+      }
+    }
+
+    async function init() {
+      try {
+        var resp = await fetch("/api/live");
+        var data = await resp.json();
+        if (data.streams && data.streams.length > 0) {
+          var stream = data.streams[0];
+          document.getElementById("stream-status").className = "badge live";
+          document.getElementById("stream-status").textContent = "LIVE";
+          document.getElementById("stream-title").textContent =
+            stream.title || "Live Stream";
+          setupPlayer(stream);
+          setupAudio(stream.audio_url || ICECAST_URL);
+          updateFooter(stream);
+        } else {
+          showOffline();
+          setTimeout(init, 10000);
+        }
+      } catch (e) {
+        showOffline();
+        setTimeout(init, 10000);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
